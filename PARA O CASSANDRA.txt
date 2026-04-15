@@ -1,0 +1,361 @@
+-- ============================================
+-- 1. CRIAR KEYSPACE
+-- ============================================
+
+CREATE KEYSPACE IF NOT EXISTS sistema_escolar 
+WITH replication = {'class': 'SimpleStrategy', 'replication_factor': 1};
+
+USE sistema_escolar;
+
+-- Usar o keyspace
+USE escola;
+
+-- Ver keyspaces existentes
+DESCRIBE KEYSPACES;
+
+-- ============================================
+-- 2. CRIAR TIPOS PERSONALIZADOS (UDT)
+-- ============================================
+
+-- Criar tabela demonstrando todos os tipos de dados
+CREATE TABLE tipos_dados (
+    id INT PRIMARY KEY,
+    -- Numéricos
+    valor_tiny TINYINT,
+    valor_small SMALLINT,
+    valor_int INT,
+    valor_big BIGINT,
+    valor_float FLOAT,
+    valor_double DOUBLE,
+    valor_decimal DECIMAL,
+    
+    -- Texto
+    texto_simples TEXT,
+    texto_ascii ASCII,
+    texto_varchar VARCHAR,
+    
+    -- Tempo/UUID
+    id_time TIMEUUID,
+    data_criacao TIMESTAMP,
+    data_sem_hora DATE,
+    hora_sem_data TIME,
+    
+    -- Boolean
+    ativo BOOLEAN,
+    
+    -- Blob (binário)
+    arquivo BLOB
+);
+
+-- Tipos de coleção
+CREATE TABLE tipos_colecoes (
+    id INT PRIMARY KEY,
+    lista LIST<TEXT>,
+    conjunto SET<INT>,
+    mapa MAP<TEXT, INT>
+);
+
+-- Criar User-Defined Type (UDT)
+CREATE TYPE endereco (
+    rua TEXT,
+    cidade TEXT,
+    estado TEXT,
+    cep TEXT
+);
+
+-- Usar UDT na tabela
+CREATE TABLE alunos_com_endereco (
+    aluno_id INT PRIMARY KEY,
+    nome TEXT,
+    endereco_residencial FROZEN<endereco>
+);
+
+-- ============================================
+-- 3. CRIAR TABELAS
+-- ============================================
+
+-- Tabela de alunos (modelo embedded com UDT)
+CREATE TABLE alunos (
+    ra INT PRIMARY KEY,
+    nome TEXT,
+    data_nascimento DATE,
+    endereco FROZEN<endereco>,
+    contato FROZEN<contato>,
+    data_matricula TIMESTAMP,
+    ativo BOOLEAN
+);
+
+-- Tabela de disciplinas
+CREATE TABLE disciplinas (
+    codigo TEXT PRIMARY KEY,
+    nome TEXT,
+    carga_horaria INT,
+    professor TEXT
+);
+
+-- Tabela de matrículas (desnormalizada)
+CREATE TABLE matriculas (
+    aluno_ra INT,
+    disciplina_codigo TEXT,
+    data_matricula TIMESTAMP,
+    nota_final DECIMAL,
+    faltas INT,
+    situacao TEXT,
+    PRIMARY KEY (aluno_ra, disciplina_codigo)
+);
+
+-- Tabela para consultas por disciplina
+CREATE TABLE alunos_por_disciplina (
+    disciplina_codigo TEXT,
+    aluno_ra INT,
+    aluno_nome TEXT,
+    nota_final DECIMAL,
+    PRIMARY KEY (disciplina_codigo, nota_final, aluno_ra)
+) WITH CLUSTERING ORDER BY (nota_final DESC);
+
+-- ============================================
+-- 4. INSERIR DADOS (CRUD - CREATE)
+-- ============================================
+
+-- Inserir alunos
+INSERT INTO alunos (ra, nome, data_nascimento, endereco, contato, data_matricula, ativo)
+VALUES (1001, 'João Silva', '2000-05-15', 
+    {logradouro: 'Rua A', numero: '123', bairro: 'Centro', cidade: 'São Paulo', estado: 'SP', cep: '01000-000'},
+    {telefone: '1111-1111', email: 'joao@email.com', celular: '99999-1111'},
+    toTimestamp(now()), true);
+
+INSERT INTO alunos (ra, nome, data_nascimento, endereco, contato, data_matricula, ativo)
+VALUES (1002, 'Maria Santos', '2001-08-20',
+    {logradouro: 'Rua B', numero: '456', bairro: 'Jardins', cidade: 'São Paulo', estado: 'SP', cep: '02000-000'},
+    {telefone: '2222-2222', email: 'maria@email.com', celular: '99999-2222'},
+    toTimestamp(now()), true);
+
+-- Inserir disciplinas
+INSERT INTO disciplinas (codigo, nome, carga_horaria, professor)
+VALUES ('MAT101', 'Matemática Básica', 80, 'Prof. Carlos');
+
+INSERT INTO disciplinas (codigo, nome, carga_horaria, professor)
+VALUES ('POR101', 'Português', 60, 'Profa. Ana');
+
+INSERT INTO disciplinas (codigo, nome, carga_horaria, professor)
+VALUES ('INF101', 'Banco de Dados', 120, 'Prof. Ricardo');
+
+-- Inserir matrículas
+INSERT INTO matriculas (aluno_ra, disciplina_codigo, data_matricula, nota_final, faltas, situacao)
+VALUES (1001, 'MAT101', toTimestamp(now()), 8.5, 2, 'APROVADO');
+
+INSERT INTO matriculas (aluno_ra, disciplina_codigo, data_matricula, nota_final, faltas, situacao)
+VALUES (1001, 'POR101', toTimestamp(now()), 7.0, 4, 'APROVADO');
+
+INSERT INTO matriculas (aluno_ra, disciplina_codigo, data_matricula, nota_final, faltas, situacao)
+VALUES (1002, 'MAT101', toTimestamp(now()), 6.5, 6, 'RECUPERAÇÃO');
+
+INSERT INTO matriculas (aluno_ra, disciplina_codigo, data_matricula, nota_final, faltas, situacao)
+VALUES (1002, 'INF101', toTimestamp(now()), 9.0, 1, 'APROVADO');
+
+-- Inserir na tabela desnormalizada
+INSERT INTO alunos_por_disciplina (disciplina_codigo, aluno_ra, aluno_nome, nota_final)
+VALUES ('MAT101', 1001, 'João Silva', 8.5);
+
+INSERT INTO alunos_por_disciplina (disciplina_codigo, aluno_ra, aluno_nome, nota_final)
+VALUES ('MAT101', 1002, 'Maria Santos', 6.5);
+
+-- ============================================
+-- 5. CONSULTAS (CRUD - READ)
+-- ============================================
+
+-- Consultar aluno específico
+SELECT * FROM alunos WHERE ra = 1001;
+
+-- Consultar todas as matrículas de um aluno
+SELECT * FROM matriculas WHERE aluno_ra = 1001;
+
+-- Consultar alunos de uma disciplina ordenados por nota
+SELECT * FROM alunos_por_disciplina WHERE disciplina_codigo = 'MAT101';
+
+-- Consultar com projeção de colunas
+SELECT nome, nota_final, situacao 
+FROM matriculas 
+WHERE aluno_ra = 1002;
+
+-- ============================================
+-- 6. ATUALIZAÇÕES (CRUD - UPDATE)
+-- ============================================
+
+-- Atualizar nota do aluno
+UPDATE matriculas 
+SET nota_final = 7.5, situacao = 'APROVADO' 
+WHERE aluno_ra = 1002 AND disciplina_codigo = 'MAT101';
+
+-- Atualizar contato do aluno
+UPDATE alunos 
+SET contato = {telefone: '3333-3333', email: 'joao.novo@email.com', celular: '98888-1111'} 
+WHERE ra = 1001;
+
+-- Atualizar status do aluno
+UPDATE alunos SET ativo = false WHERE ra = 1002;
+
+-- ============================================
+-- 7. AGREGAÇÕES
+-- ============================================
+
+-- Contar quantas disciplinas um aluno está matriculado
+SELECT COUNT(*) FROM matriculas WHERE aluno_ra = 1001;
+
+-- Calcular média de notas de um aluno
+SELECT AVG(nota_final) AS media_geral 
+FROM matriculas 
+WHERE aluno_ra = 1001;
+
+-- Melhor e pior nota
+SELECT MAX(nota_final) AS melhor_nota, MIN(nota_final) AS pior_nota
+FROM matriculas 
+WHERE aluno_ra = 1001;
+
+-- GROUP BY (apenas na chave de partição)
+SELECT produto_id, SUM(quantidade) AS total 
+FROM vendas 
+GROUP BY produto_id;
+
+-- ============================================
+-- 8. TRANSAÇÕES (BATCH e LWT)
+-- ============================================
+
+-- Batch: matricular aluno em nova disciplina
+BEGIN BATCH
+    INSERT INTO matriculas (aluno_ra, disciplina_codigo, data_matricula, nota_final, faltas, situacao)
+    VALUES (1001, 'INF101', toTimestamp(now()), 0, 0, 'CURSANDO');
+    INSERT INTO alunos_por_disciplina (disciplina_codigo, aluno_ra, aluno_nome, nota_final)
+    VALUES ('INF101', 1001, 'João Silva', 0);
+APPLY BATCH;
+
+-- LWT: transferir aluno (apenas se estiver ativo)
+UPDATE alunos 
+SET ativo = false 
+WHERE ra = 1002 
+IF ativo = true;
+
+-- ============================================
+-- 9. ÍNDICES
+-- ============================================
+
+-- Criar índice secundário
+CREATE INDEX IF NOT EXISTS idx_alunos_nome ON alunos (nome);
+
+-- Consultar usando índice
+SELECT * FROM alunos WHERE nome = 'João Silva';
+
+-- Índice em coleção (se tivesse LIST ou SET)
+CREATE INDEX IF NOT EXISTS idx_matriculas_situacao ON matriculas (situacao);
+
+-- Usar índices de coleção
+SELECT * FROM artigos WHERE tags CONTAINS 'cassandra';
+
+-- Índices em coleções
+CREATE INDEX ON artigos (tags);          -- SET
+CREATE INDEX ON artigos (autores);        -- LIST
+CREATE INDEX ON artigos (KEYS(meta));     -- MAP (pelas chaves)
+
+-- ============================================
+-- 10. DELETAR DADOS (CRUD - DELETE)
+-- ============================================
+
+-- Deletar matrícula específica
+DELETE FROM matriculas 
+WHERE aluno_ra = 1001 AND disciplina_codigo = 'INF101';
+
+-- Deletar coluna específica
+DELETE situacao FROM matriculas 
+WHERE aluno_ra = 1002 AND disciplina_codigo = 'MAT101';
+
+-- Deletar aluno (apenas se não tiver matrículas ativas)
+DELETE FROM alunos WHERE ra = 1002 IF NOT EXISTS IN matriculas;
+
+-- ============================================
+-- 11. COMANDOS ADICIONAIS
+-- ============================================
+
+-- Ver todas as tabelas do keyspace atual
+DESCRIBE TABLES;
+
+-- Ver estrutura de uma tabela
+DESCRIBE TABLE alunos;
+
+-- Ver índices do keyspace
+DESCRIBE INDEXES;
+
+-- Exportar dados
+COPY alunos TO '/tmp/alunos.csv' WITH HEADER = TRUE;
+
+-- Importar dados
+COPY alunos FROM '/tmp/alunos.csv' WITH HEADER = TRUE;
+
+-- Limpar tabela (remover todos os dados)
+TRUNCATE alunos;
+
+-- Remover tabela
+DROP TABLE IF EXISTS alunos_antigos;
+
+-- Remover keyspace
+DROP KEYSPACE IF EXISTS sistema_escolar;
+
+-- ============================================
+-- 12. MATERIALIZED VIEWS (Versões Materializadas)
+-- ============================================
+
+Criar tabela base
+CREATE TABLE alunos (
+    aluno_id INT,
+    matricula TEXT,
+    nome TEXT,
+    curso TEXT,
+    PRIMARY KEY (aluno_id, matricula)
+);
+
+-- Criar view materializada para consultar por nome
+CREATE MATERIALIZED VIEW alunos_por_nome AS
+    SELECT aluno_id, matricula, nome, curso
+    FROM alunos
+    WHERE nome IS NOT NULL AND aluno_id IS NOT NULL
+    PRIMARY KEY (nome, aluno_id);
+
+-- Criar view para consultar por curso
+CREATE MATERIALIZED VIEW alunos_por_curso AS
+    SELECT curso, aluno_id, matricula, nome
+    FROM alunos
+    WHERE curso IS NOT NULL AND aluno_id IS NOT NULL
+    PRIMARY KEY (curso, aluno_id);
+
+-- Usar as views
+SELECT * FROM alunos_por_nome WHERE nome = 'João Silva';
+SELECT * FROM alunos_por_curso WHERE curso = 'Engenharia';
+
+-- ============================================
+-- 13. MAP-REDUCE (Preparação para Spark)
+-- ============================================
+
+-- O Map-Reduce não é executado diretamente em CQL
+-- Mas você pode preparar os dados para processamento no Spark
+
+-- Criar tabela para processamento distribuído
+CREATE TABLE logs_acesso (
+    usuario_id INT,
+    data_hora TIMESTAMP,
+    pagina TEXT,
+    tempo_gasto INT,
+    PRIMARY KEY (usuario_id, data_hora)
+);
+
+-- Inserir dados de exemplo
+INSERT INTO logs_acesso (usuario_id, data_hora, pagina, tempo_gasto) 
+VALUES (1, toTimestamp(now()), '/home', 120);
+
+INSERT INTO logs_acesso (usuario_id, data_hora, pagina, tempo_gasto) 
+VALUES (1, toTimestamp(now()), '/produtos', 300);
+
+INSERT INTO logs_acesso (usuario_id, data_hora, pagina, tempo_gasto) 
+VALUES (2, toTimestamp(now()), '/home', 90);
+
+-- Exportar dados para CSV (para processamento externo)
+COPY logs_acesso (usuario_id, data_hora, pagina, tempo_gasto) 
+TO '/tmp/logs_export.csv' WITH HEADER = TRUE;
